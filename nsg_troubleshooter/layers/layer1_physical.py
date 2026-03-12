@@ -1,6 +1,18 @@
 """Layer 1 — Physical: NIC status, link state, cable/connection health."""
 
+import os
+
 from ..utils import get_os, run_cmd, has_command, print_status, print_layer_header
+
+
+def _read_sysfs(iface, attr):
+    """Read a sysfs attribute for a network interface, or return None."""
+    path = f"/sys/class/net/{iface}/{attr}"
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except (OSError, IOError):
+        return None
 
 
 def check(target=None):
@@ -34,16 +46,27 @@ def _check_linux(results):
             print_status("fail", "Cannot query network interfaces.")
             return
 
-    # Parse ip link output for DOWN interfaces
+    # Parse ip link output for interface states.
+    # Note: many wired interfaces (especially under NetworkManager) report
+    # "state UNKNOWN" even when fully connected — treat that as active.
     active_count = 0
     for line in out.splitlines():
         if ": " in line and "state" in line.upper():
             iface = line.split(": ")[1].split(":")[0].strip() if ": " in line else ""
+            # Strip VLAN/alias suffixes like enp0s31f6@if2
+            iface = iface.split("@")[0]
             if "LOOPBACK" in line:
                 continue
-            if "state UP" in line.upper() or "UP" in line.split(">")[0]:
+            line_upper = line.upper()
+            is_up = "STATE UP" in line_upper or "STATE UNKNOWN" in line_upper
+            has_up_flag = "UP" in line.split(">")[0] if ">" in line else False
+            if is_up or has_up_flag:
                 active_count += 1
-                print_status("pass", f"Interface {iface}: UP")
+                # Show the actual kernel state for transparency
+                if "STATE UNKNOWN" in line_upper:
+                    print_status("pass", f"Interface {iface}: UP (kernel state UNKNOWN — normal for many wired drivers)")
+                else:
+                    print_status("pass", f"Interface {iface}: UP")
 
                 # Check speed/duplex with ethtool if available
                 if has_command("ethtool"):
@@ -61,9 +84,21 @@ def _check_linux(results):
                                         f"{iface}: ethtool reports no link detected."
                                     )
                                     print_status("warn", f"  {eline.strip()}")
-            elif "state DOWN" in line.upper():
-                print_status("warn", f"Interface {iface}: DOWN")
-                results["issues"].append(f"Interface {iface} is DOWN.")
+            elif "STATE DOWN" in line_upper:
+                # Check /sys carrier as a second opinion — interface may
+                # still have carrier even if ip-link says DOWN (rare).
+                carrier = _read_sysfs(iface, "carrier")
+                if carrier == "1":
+                    active_count += 1
+                    print_status("pass", f"Interface {iface}: DOWN per ip-link but carrier detected")
+                else:
+                    print_status("warn", f"Interface {iface}: DOWN")
+                    results["issues"].append(f"Interface {iface} is DOWN.")
+
+    # Fallback: if ip-link parsing found nothing, check /sys/class/net directly.
+    # This catches edge cases where ip-link output format differs from expected.
+    if active_count == 0:
+        active_count = _check_sysfs_fallback(results)
 
     if active_count == 0:
         results["status"] = "fail"
@@ -71,6 +106,25 @@ def _check_linux(results):
             "No active network interfaces found. Check cables and NIC."
         )
         print_status("fail", "No active network interfaces found.")
+
+
+def _check_sysfs_fallback(results):
+    """Use /sys/class/net as a last-resort check for active interfaces."""
+    sysnet = "/sys/class/net"
+    if not os.path.isdir(sysnet):
+        return 0
+
+    count = 0
+    for iface in sorted(os.listdir(sysnet)):
+        if iface == "lo":
+            continue
+        operstate = _read_sysfs(iface, "operstate") or "unknown"
+        carrier = _read_sysfs(iface, "carrier")
+        if operstate in ("up", "unknown") or carrier == "1":
+            count += 1
+            note = f" (operstate={operstate})" if operstate != "up" else ""
+            print_status("pass", f"Interface {iface}: carrier detected{note}")
+    return count
 
 
 def _check_windows(results):
