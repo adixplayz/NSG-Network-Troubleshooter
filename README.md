@@ -14,27 +14,40 @@ An OSI Layer-by-layer network diagnostics CLI tool. Automatically tests each lay
 | 6     | Presentation | SSL/TLS handshake, certificate validation & expiry |
 | 7     | Application  | DNS resolution, HTTP/HTTPS connectivity |
 
-## Installation
+## Quick Start (No Python Knowledge Required)
 
+Clone the repo and run the launcher script — it checks for Python automatically and tells you how to install it if missing.
+
+**Linux / macOS:**
 ```bash
-# Clone the repo
 git clone https://github.com/adixplayz/NSG-Network-Troubleshooter.git
 cd NSG-Network-Troubleshooter
+chmod +x nsg-troubleshoot.sh
+./nsg-troubleshoot.sh
+./nsg-troubleshoot.sh -t 10.0.0.1
+```
 
-# Install
+**Windows (Command Prompt or PowerShell):**
+```powershell
+git clone https://github.com/adixplayz/NSG-Network-Troubleshooter.git
+cd NSG-Network-Troubleshooter
+.\nsg-troubleshoot.bat
+.\nsg-troubleshoot.bat -t 10.0.0.1
+```
+
+If Python is not installed, the script will detect your OS and print the exact install command you need (e.g. `sudo apt install python3`, `winget install Python.Python.3.12`, etc.).
+
+## Installation (If Python Is Already Installed)
+
+```bash
 pip install .
 ```
 
-## Usage
+Then run from anywhere:
 
 ```bash
-# Local diagnostics only
 nsg-troubleshoot
-
-# Test against a remote target
 nsg-troubleshoot -t 10.0.0.1
-
-# Test against a hostname
 nsg-troubleshoot -t example.com
 ```
 
