@@ -77,6 +77,47 @@ At the end, a summary shows which layers have issues and provides specific recom
 | 1    | Warnings detected |
 | 2    | Failures detected |
 
+## Portable USB Deployment (No Install on Target PC)
+
+Need to run this on a customer's Windows 11 machine that doesn't have Python? Two options:
+
+### Option A: Single `.exe` (PyInstaller)
+
+On **your** dev machine (one-time build):
+
+```powershell
+.\build_exe.bat
+```
+
+This produces `dist\nsg-troubleshoot.exe`. Copy it to a USB stick. On any Windows 11 PC:
+
+```
+E:\nsg-troubleshoot.exe
+E:\nsg-troubleshoot.exe -t 10.0.0.1
+```
+
+### Option B: Portable folder with embedded Python
+
+On **your** dev machine (one-time setup):
+
+```powershell
+.\build_portable_usb.bat
+```
+
+This downloads a minimal embedded Python runtime and packages everything into a `portable_usb\` folder. Copy that entire folder to USB. On any Windows 11 PC, double-click `nsg-troubleshoot.bat` or run:
+
+```
+E:\nsg-troubleshoot.bat
+E:\nsg-troubleshoot.bat -t 10.0.0.1
+```
+
+| | Option A (exe) | Option B (portable) |
+|---|---|---|
+| Size | ~10-15 MB | ~20-25 MB |
+| Files on USB | 1 file | Folder |
+| Build requirement | PyInstaller | Internet (downloads Python) |
+| Update code | Rebuild exe | Just copy .py files |
+
 ## Platform Support
 
 Works on both **Linux** and **Windows**, automatically using the right commands for each platform (`ip`/`ethtool`/`ss` on Linux, `ipconfig`/`Get-NetAdapter`/`netstat` on Windows).
