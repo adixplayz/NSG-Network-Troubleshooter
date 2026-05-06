@@ -162,14 +162,22 @@ examples:
     )
 
     args = parser.parse_args()
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
 
     print_banner()
+
+    if not args.target and interactive:
+        user_input = input(
+            f"  Enter target IP or hostname (or press {color('Enter', 'cyan')} for local only): "
+        ).strip()
+        if user_input:
+            args.target = user_input
+        print()
 
     if args.target:
         print(f"  Target: {color(args.target, 'bold')}")
     else:
         print(f"  Mode:   {color('Local diagnostics only', 'bold')}")
-        print(f"  Tip:    Use {color('-t <host>', 'cyan')} to also test remote connectivity.\n")
 
     start_time = time.time()
     all_results = []
@@ -185,11 +193,12 @@ examples:
 
     # Exit code: 2 if any FAIL, 1 if any WARN, 0 if all PASS
     statuses = [r["status"] for r in all_results]
-    if "fail" in statuses:
-        sys.exit(2)
-    elif "warn" in statuses:
-        sys.exit(1)
-    sys.exit(0)
+    exit_code = 2 if "fail" in statuses else 1 if "warn" in statuses else 0
+
+    if interactive:
+        input(f"  Press {color('Enter', 'cyan')} to exit...")
+
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":
