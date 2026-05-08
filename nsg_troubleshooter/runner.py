@@ -5,6 +5,7 @@ import sys
 import time
 
 from .utils import color, print_status, COLORS
+from . import fixes
 from .layers import (
     layer1_physical,
     layer2_datalink,
@@ -73,6 +74,103 @@ RECOMMENDATIONS = {
         "Verify the URL, hostname, and port are correct.",
     ],
 }
+
+
+FIX_MAP = {
+    1: [("Reset network adapter (disable/enable)", fixes.fix_nic_reset)],
+    2: [
+        ("Flush ARP cache", fixes.fix_arp_flush),
+        ("Reset network adapter (disable/enable)", fixes.fix_nic_reset),
+    ],
+    3: [
+        ("Release & renew DHCP lease", fixes.fix_dhcp_renew),
+        ("Reset network adapter (disable/enable)", fixes.fix_nic_reset),
+    ],
+}
+
+CRITICAL_LAYERS = {1, 2, 3}
+
+
+def offer_fixes(all_results, interactive):
+    if not interactive:
+        return
+
+    failed_layers = [
+        r["layer"] for r in all_results
+        if r["status"] in ("fail", "warn") and r["layer"] in FIX_MAP
+    ]
+    if not failed_layers:
+        return
+
+    seen = set()
+    available = []
+    for layer in failed_layers:
+        for label, fn in FIX_MAP[layer]:
+            if id(fn) not in seen:
+                seen.add(id(fn))
+                available.append((label, fn, layer))
+
+    bar = "=" * 60
+    print(f"\n{color(bar, 'bold')}")
+    print(f"  {color('AVAILABLE FIXES', 'bold')}")
+    print(f"{color(bar, 'bold')}\n")
+
+    for i, (label, _, layer) in enumerate(available, 1):
+        print(f"    {i}. {label}  {color(f'(Layer {layer})', 'dim')}")
+    print()
+
+    choice = input(
+        f"  [{color('A', 'cyan')}] Auto-fix critical  "
+        f"[{color('E', 'cyan')}] Ask each  "
+        f"[{color('S', 'cyan')}] Skip: "
+    ).strip().lower()
+    print()
+
+    if choice in ("s", ""):
+        print_status("skip", "Skipping fixes.")
+        return
+
+    auto = choice == "a"
+    elevation_offered = False
+
+    for label, fn, layer in available:
+        is_critical = layer in CRITICAL_LAYERS and any(
+            r["layer"] == layer and r["status"] == "fail" for r in all_results
+        )
+
+        if auto and not is_critical:
+            print_status("skip", f"{label} — not critical, skipping")
+            continue
+
+        if not auto:
+            answer = input(f"  Apply: {label}? [{color('y', 'cyan')}/N]: ").strip().lower()
+            if answer not in ("y", "yes"):
+                print_status("skip", f"Skipped {label}")
+                continue
+
+        print_status("info", f"Applying: {label}...")
+        success, needs_admin, message = fn()
+
+        if success:
+            print_status("pass", message)
+        elif needs_admin and not elevation_offered:
+            print_status("warn", message)
+            elevate = input(
+                f"  Re-launch with admin privileges to apply remaining fixes? "
+                f"[{color('y', 'cyan')}/N]: "
+            ).strip().lower()
+            if elevate in ("y", "yes"):
+                fixes.relaunch_elevated()
+                print_status("fail", "Could not elevate — apply fixes manually.")
+                return
+            elevation_offered = True
+            print_status("skip", "Skipped — admin required")
+        elif needs_admin:
+            print_status("skip", f"Skipped {label} — admin required")
+        else:
+            print_status("fail", message)
+
+    print()
 
 
 def print_banner():
@@ -189,6 +287,7 @@ examples:
     elapsed = time.time() - start_time
 
     print_summary(all_results)
+    offer_fixes(all_results, interactive)
     print(f"  {color(f'Completed in {elapsed:.1f}s', 'dim')}\n")
 
     # Exit code: 2 if any FAIL, 1 if any WARN, 0 if all PASS
